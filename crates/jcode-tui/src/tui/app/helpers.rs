@@ -259,6 +259,7 @@ pub(super) fn is_context_limit_error(error: &str) -> bool {
     }
     let lower = error.to_lowercase();
     lower.contains("context length")
+        || lower.contains("context_length_exceeded")
         || lower.contains("context window")
         || lower.contains("maximum context")
         || lower.contains("max context")
@@ -269,7 +270,13 @@ pub(super) fn is_context_limit_error(error: &str) -> bool {
         || lower.contains("request too large")
         || lower.contains("length limit")
         || lower.contains("maximum tokens")
-        || (lower.contains("exceeded") && lower.contains("tokens"))
+        || lower.contains("maximum number of tokens")
+        || (lower.contains("input token count")
+            && (lower.contains("exceeds") || lower.contains("exceeded")))
+        || ((lower.contains("exceeded") || lower.contains("exceeds"))
+            && lower.contains("tokens")
+            && !lower.contains("rate limit")
+            && !lower.contains("quota"))
 }
 
 /// Whether `error` is a provider HTTP 413 "request too large" / payload-size

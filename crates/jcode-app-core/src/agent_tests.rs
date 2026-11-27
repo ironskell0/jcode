@@ -701,6 +701,34 @@ async fn context_limit_recovery_announces_measured_token_counts() {
     }
 }
 
+#[tokio::test]
+async fn antigravity_context_limit_error_triggers_auto_compact_recovery() {
+    let _guard = crate::storage::lock_test_env();
+    let provider: Arc<dyn Provider> = Arc::new(NativeCompactionStreamProvider);
+    let registry = Registry::new(provider.clone()).await;
+    let mut agent = Agent::new(provider, registry);
+    for idx in 0..40 {
+        agent.add_message(
+            if idx % 2 == 0 {
+                Role::User
+            } else {
+                Role::Assistant
+            },
+            vec![ContentBlock::Text {
+                text: format!("message {idx} {}", "x".repeat(4_000)),
+                cache_control: None,
+            }],
+        );
+    }
+
+    assert!(agent.try_auto_compact_after_context_limit(
+        "Antigravity generateContent failed (HTTP 400 Bad Request): {\"error\":{\"code\":400,\"message\":\"The input token count (1050000) exceeds the maximum number of tokens allowed (1048576).\",\"status\":\"INVALID_ARGUMENT\"}}"
+    ));
+    assert!(!agent.try_auto_compact_after_context_limit(
+        "Antigravity generateContent failed (HTTP 429 Too Many Requests): tokens per minute rate limit exceeded"
+    ));
+}
+
 #[test]
 fn tool_output_to_content_blocks_preserves_labeled_images() {
     let output = ToolOutput::new("Image ready").with_labeled_image(

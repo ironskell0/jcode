@@ -6,8 +6,17 @@ fn test_context_limit_error_detection() {
     assert!(is_context_limit_error(
         "request too large: prompt is too long for context window"
     ));
+    assert!(is_context_limit_error(
+        "Antigravity generateContent failed (HTTP 400 Bad Request): {\"error\":{\"code\":400,\"message\":\"The input token count (1050000) exceeds the maximum number of tokens allowed (1048576).\",\"status\":\"INVALID_ARGUMENT\"}}"
+    ));
+    assert!(is_context_limit_error(
+        "OpenAI error: context_length_exceeded"
+    ));
     assert!(!is_context_limit_error(
         "rate limit exceeded, retry after 20s"
+    ));
+    assert!(!is_context_limit_error(
+        "tokens per minute rate limit exceeded"
     ));
 }
 
