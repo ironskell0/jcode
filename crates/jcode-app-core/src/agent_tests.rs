@@ -727,6 +727,12 @@ async fn antigravity_context_limit_error_triggers_auto_compact_recovery() {
     assert!(!agent.try_auto_compact_after_context_limit(
         "Antigravity generateContent failed (HTTP 429 Too Many Requests): tokens per minute rate limit exceeded"
     ));
+    assert!(!agent.try_auto_compact_after_context_limit(
+        "HTTP 429 Too Many Requests: tokens per minute exceeded"
+    ));
+    assert!(!agent.try_auto_compact_after_context_limit(
+        "Quota exceeded: input token count exceeds daily tier limit"
+    ));
 }
 
 #[test]

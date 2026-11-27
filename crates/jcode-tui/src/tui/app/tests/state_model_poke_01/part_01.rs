@@ -18,6 +18,15 @@ fn test_context_limit_error_detection() {
     assert!(!is_context_limit_error(
         "tokens per minute rate limit exceeded"
     ));
+    assert!(!is_context_limit_error(
+        "HTTP 429 Too Many Requests: tokens per minute exceeded"
+    ));
+    assert!(!is_context_limit_error(
+        "Quota exceeded: input token count exceeds daily tier limit"
+    ));
+    assert!(!is_context_limit_error(
+        "HTTP 413 Payload Too Large: entity exceeds 20MB limit for input tokens"
+    ));
 }
 
 #[test]

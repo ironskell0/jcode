@@ -111,6 +111,17 @@ impl Agent {
 
     fn is_context_limit_error(error: &str) -> bool {
         let lower = error.to_lowercase();
+        if lower.contains("rate limit")
+            || lower.contains("quota")
+            || lower.contains("429")
+            || lower.contains("too many requests")
+            || lower.contains("per minute")
+            || lower.contains("per day")
+            || lower.contains("tpm")
+            || crate::compaction::is_request_payload_too_large_error(error)
+        {
+            return false;
+        }
         lower.contains("context length")
             || lower.contains("context_length_exceeded")
             || lower.contains("context window")
@@ -127,9 +138,7 @@ impl Agent {
             || (lower.contains("input token count")
                 && (lower.contains("exceeds") || lower.contains("exceeded")))
             || ((lower.contains("exceeded") || lower.contains("exceeds"))
-                && lower.contains("tokens")
-                && !lower.contains("rate limit")
-                && !lower.contains("quota"))
+                && lower.contains("tokens"))
     }
 
     /// Best-effort emergency recovery after a context-limit error.
