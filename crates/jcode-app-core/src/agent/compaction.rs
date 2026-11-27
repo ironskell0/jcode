@@ -118,11 +118,10 @@ impl Agent {
             || lower.contains("per minute")
             || lower.contains("per day")
             || lower.contains("tpm")
-            || crate::compaction::is_request_payload_too_large_error(error)
         {
             return false;
         }
-        lower.contains("context length")
+        if lower.contains("context length")
             || lower.contains("context_length_exceeded")
             || lower.contains("context window")
             || lower.contains("maximum context")
@@ -131,14 +130,18 @@ impl Agent {
             || lower.contains("too many tokens")
             || lower.contains("prompt is too long")
             || lower.contains("input is too long")
-            || lower.contains("request too large")
             || lower.contains("length limit")
             || lower.contains("maximum tokens")
             || lower.contains("maximum number of tokens")
             || (lower.contains("input token count")
                 && (lower.contains("exceeds") || lower.contains("exceeded")))
-            || ((lower.contains("exceeded") || lower.contains("exceeds"))
-                && lower.contains("tokens"))
+        {
+            return true;
+        }
+        if crate::compaction::is_request_payload_too_large_error(error) {
+            return false;
+        }
+        (lower.contains("exceeded") || lower.contains("exceeds")) && lower.contains("tokens")
     }
 
     /// Best-effort emergency recovery after a context-limit error.

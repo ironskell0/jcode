@@ -265,11 +265,10 @@ pub(super) fn is_context_limit_error(error: &str) -> bool {
         || lower.contains("per minute")
         || lower.contains("per day")
         || lower.contains("tpm")
-        || is_request_payload_too_large_error(error)
     {
         return false;
     }
-    lower.contains("context length")
+    if lower.contains("context length")
         || lower.contains("context_length_exceeded")
         || lower.contains("context window")
         || lower.contains("maximum context")
@@ -278,13 +277,18 @@ pub(super) fn is_context_limit_error(error: &str) -> bool {
         || lower.contains("too many tokens")
         || lower.contains("prompt is too long")
         || lower.contains("input is too long")
-        || lower.contains("request too large")
         || lower.contains("length limit")
         || lower.contains("maximum tokens")
         || lower.contains("maximum number of tokens")
         || (lower.contains("input token count")
             && (lower.contains("exceeds") || lower.contains("exceeded")))
-        || ((lower.contains("exceeded") || lower.contains("exceeds")) && lower.contains("tokens"))
+    {
+        return true;
+    }
+    if is_request_payload_too_large_error(error) {
+        return false;
+    }
+    (lower.contains("exceeded") || lower.contains("exceeds")) && lower.contains("tokens")
 }
 
 /// Whether `error` is a provider HTTP 413 "request too large" / payload-size
