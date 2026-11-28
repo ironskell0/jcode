@@ -653,7 +653,16 @@ fn session_interrupted_by_reload(session: &Session) -> bool {
     let last_is_user = session
         .messages
         .last()
-        .map(|message| message.role == Role::User)
+        .map(|message| {
+            message.role == Role::User
+                && !message.content.iter().all(|block| {
+                    matches!(
+                        block,
+                        crate::message::ContentBlock::Text { text, .. }
+                            if text.trim_start().starts_with("<system-reminder>")
+                    )
+                })
+        })
         .unwrap_or(false);
     let marker_active = crate::server::reload_marker_active(RELOAD_RESTORE_MARKER_MAX_AGE);
     let interrupted = matches!(session.status, SessionStatus::Crashed { .. })
