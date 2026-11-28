@@ -583,7 +583,7 @@ pub(super) fn inferred_reasoning_efforts(
         .unwrap_or(false)
         && let Some(model) = model_name.map(str::trim).filter(|m| !m.is_empty())
         && let Some(catalog) = crate::provider::antigravity::load_persisted_catalog()
-        && let Some(entry) = jcode_provider_antigravity::catalog_model_for(&catalog.models, model)
+        && let Some(entry) = catalog.models.iter().find(|entry| entry.id == model)
     {
         return if entry.supports_thinking {
             vec!["none", "low", "medium", "high", "swarm"]
