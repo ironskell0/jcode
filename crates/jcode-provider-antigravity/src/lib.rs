@@ -146,6 +146,12 @@ pub struct CatalogModel {
     pub available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remaining_fraction_milli: Option<u16>,
+    #[serde(default)]
+    pub supports_thinking: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_budget: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -178,6 +184,12 @@ struct FetchAvailableModelEntry {
     pub max_tokens: Option<u64>,
     #[serde(default)]
     pub max_output_tokens: Option<u64>,
+    #[serde(default)]
+    pub supports_thinking: bool,
+    #[serde(default)]
+    pub thinking_budget: Option<u64>,
+    #[serde(default)]
+    pub thinking_level: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -336,6 +348,9 @@ pub fn parse_fetch_available_models_response(
                         .as_ref()
                         .and_then(|quota| quota.remaining_fraction),
                 ),
+                supports_thinking: entry.supports_thinking,
+                thinking_budget: entry.thinking_budget,
+                thinking_level: entry.thinking_level,
             },
         );
 
@@ -382,6 +397,9 @@ pub fn parse_fetch_available_models_response(
                             .as_ref()
                             .and_then(|quota| quota.remaining_fraction),
                     ),
+                    supports_thinking: entry.supports_thinking,
+                    thinking_budget: entry.thinking_budget,
+                    thinking_level: entry.thinking_level,
                 });
         }
     }
@@ -400,6 +418,9 @@ pub fn parse_fetch_available_models_response(
                 recommended: false,
                 available: true,
                 remaining_fraction_milli: None,
+                supports_thinking: false,
+                thinking_budget: None,
+                thinking_level: None,
             })
         })
         .collect();
@@ -408,6 +429,18 @@ pub fn parse_fetch_available_models_response(
         models,
         default_model_id,
     }
+}
+
+pub fn catalog_model_for<'a>(catalog: &'a [CatalogModel], model: &str) -> Option<&'a CatalogModel> {
+    let trimmed = model.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let remapped = remap_unsupported_model(trimmed);
+    catalog
+        .iter()
+        .find(|entry| entry.id == trimmed)
+        .or_else(|| catalog.iter().find(|entry| entry.id == remapped))
 }
 
 pub fn catalog_model_detail(model: &CatalogModel) -> String {
@@ -777,6 +810,9 @@ mod endpoint_tests {
                 recommended: false,
                 available: true,
                 remaining_fraction_milli: None,
+                supports_thinking: true,
+                thinking_budget: None,
+                thinking_level: Some(3),
             }],
             fetched_at_rfc3339: "2026-01-01T00:00:00Z".to_string(),
             default_model_id: None,

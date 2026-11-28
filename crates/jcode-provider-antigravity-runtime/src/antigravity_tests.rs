@@ -121,6 +121,9 @@ fn context_test_provider(model: &str, limit: Option<u64>) -> AntigravityProvider
         recommended: true,
         available: true,
         remaining_fraction_milli: None,
+        supports_thinking: false,
+        thinking_budget: None,
+        thinking_level: None,
     }];
     provider
 }
@@ -256,6 +259,9 @@ fn available_models_display_includes_dynamic_cache_and_current_override() {
             recommended: true,
             available: true,
             remaining_fraction_milli: Some(1000),
+            supports_thinking: false,
+            thinking_budget: None,
+            thinking_level: None,
         },
         CatalogModel {
             id: "gemini-3-pro-high".to_string(),
@@ -268,6 +274,9 @@ fn available_models_display_includes_dynamic_cache_and_current_override() {
             recommended: false,
             available: true,
             remaining_fraction_milli: Some(1000),
+            supports_thinking: false,
+            thinking_budget: None,
+            thinking_level: None,
         },
     ];
     provider
@@ -303,6 +312,9 @@ fn available_models_display_seeds_from_persisted_catalog() {
                 recommended: true,
                 available: true,
                 remaining_fraction_milli: Some(1000),
+                supports_thinking: false,
+                thinking_budget: None,
+                thinking_level: None,
             }],
             fetched_at_rfc3339: Utc::now().to_rfc3339(),
             default_model_id: Some("gemini-3-flash".to_string()),
@@ -342,6 +354,9 @@ fn catalog_detail_mentions_quota_and_reset() {
         recommended: true,
         available: true,
         remaining_fraction_milli: Some(1000),
+        supports_thinking: false,
+        thinking_budget: None,
+        thinking_level: None,
     });
 
     assert!(detail.contains("recommended"));
@@ -440,6 +455,9 @@ fn resolve_model_for_request_default_prefers_gemini_catalog_model() {
             recommended: true,
             available: true,
             remaining_fraction_milli: Some(1000),
+            supports_thinking: false,
+            thinking_budget: None,
+            thinking_level: None,
         },
         CatalogModel {
             id: "gemini-3-flash".to_string(),
@@ -452,6 +470,9 @@ fn resolve_model_for_request_default_prefers_gemini_catalog_model() {
             recommended: false,
             available: true,
             remaining_fraction_milli: Some(1000),
+            supports_thinking: false,
+            thinking_budget: None,
+            thinking_level: None,
         },
     ];
 
@@ -482,6 +503,9 @@ fn resolve_model_for_request_default_falls_back_to_any_catalog_model_without_gem
         recommended: true,
         available: true,
         remaining_fraction_milli: Some(1000),
+        supports_thinking: false,
+        thinking_budget: None,
+        thinking_level: None,
     }];
 
     // With no Gemini model available, fall back to the first available catalog
@@ -881,4 +905,93 @@ fn set_model_stores_bare_id_for_prefixed_session_restore_spec() {
         "a prefix with no model must be rejected, not stored as an empty model"
     );
     assert!(provider.set_model("   ").is_err());
+}
+
+#[test]
+fn antigravity_effort_follows_catalog_supports_thinking_metadata() {
+    let provider = AntigravityProvider::new();
+    *provider.fetched_catalog.write().expect("catalog lock") = vec![
+        CatalogModel {
+            id: "gemini-3-flash".to_string(),
+            display_name: None,
+            reset_time: None,
+            tag_title: None,
+            model_provider: None,
+            max_tokens: Some(1_048_576),
+            max_output_tokens: Some(65_536),
+            recommended: true,
+            available: true,
+            remaining_fraction_milli: Some(1000),
+            supports_thinking: true,
+            thinking_budget: None,
+            thinking_level: Some(3),
+        },
+        CatalogModel {
+            id: "claude-sonnet-4-6".to_string(),
+            display_name: None,
+            reset_time: None,
+            tag_title: None,
+            model_provider: None,
+            max_tokens: Some(250_000),
+            max_output_tokens: Some(64_000),
+            recommended: true,
+            available: true,
+            remaining_fraction_milli: Some(1000),
+            supports_thinking: true,
+            thinking_budget: Some(1024),
+            thinking_level: None,
+        },
+        CatalogModel {
+            id: "gemini-3.1-flash-image".to_string(),
+            display_name: None,
+            reset_time: None,
+            tag_title: None,
+            model_provider: None,
+            max_tokens: Some(65_536),
+            max_output_tokens: Some(65_536),
+            recommended: false,
+            available: true,
+            remaining_fraction_milli: Some(1000),
+            supports_thinking: false,
+            thinking_budget: None,
+            thinking_level: None,
+        },
+    ];
+
+    provider.set_model("gemini-3-flash").unwrap();
+    assert_eq!(
+        provider.available_efforts(),
+        vec!["none", "low", "medium", "high", "swarm"]
+    );
+    provider.set_reasoning_effort("low").unwrap();
+    assert_eq!(provider.reasoning_effort().as_deref(), Some("low"));
+    let cfg = provider
+        .generation_config_for_request("gemini-3-flash")
+        .expect("thinkingConfig for gemini-3-flash");
+    assert_eq!(
+        cfg.thinking_config
+            .as_ref()
+            .and_then(|t| t.thinking_level.as_deref()),
+        Some("LOW")
+    );
+
+    provider.set_model("claude-sonnet-4-6").unwrap();
+    provider.set_reasoning_effort("medium").unwrap();
+    let cfg = provider
+        .generation_config_for_request("claude-sonnet-4-6")
+        .expect("thinkingConfig for claude-sonnet-4-6");
+    assert_eq!(
+        cfg.thinking_config.as_ref().and_then(|t| t.thinking_budget),
+        Some(8192)
+    );
+
+    provider.set_model("gemini-3.1-flash-image").unwrap();
+    assert!(provider.available_efforts().is_empty());
+    assert!(provider.reasoning_effort().is_none());
+    assert!(provider.set_reasoning_effort("high").is_err());
+    assert!(
+        provider
+            .generation_config_for_request("gemini-3.1-flash-image")
+            .is_none()
+    );
 }

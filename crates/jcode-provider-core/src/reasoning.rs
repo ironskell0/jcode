@@ -92,6 +92,13 @@ pub fn inferred_reasoning_efforts(
         return OPENAI_SELECTABLE_EFFORTS.to_vec();
     }
 
+    if provider.contains("antigravity") {
+        if model.contains("image") || model.starts_with("tab_") {
+            return Vec::new();
+        }
+        return vec!["none", "low", "medium", "high", "swarm"];
+    }
+
     Vec::new()
 }
 

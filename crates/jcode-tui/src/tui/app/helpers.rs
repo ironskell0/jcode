@@ -578,6 +578,19 @@ pub(super) fn inferred_reasoning_efforts(
     provider_name: Option<&str>,
     model_name: Option<&str>,
 ) -> Vec<&'static str> {
+    if provider_name
+        .map(|p| p.trim().eq_ignore_ascii_case("antigravity"))
+        .unwrap_or(false)
+        && let Some(model) = model_name.map(str::trim).filter(|m| !m.is_empty())
+        && let Some(catalog) = crate::provider::antigravity::load_persisted_catalog()
+        && let Some(entry) = jcode_provider_antigravity::catalog_model_for(&catalog.models, model)
+    {
+        return if entry.supports_thinking {
+            vec!["none", "low", "medium", "high", "swarm"]
+        } else {
+            Vec::new()
+        };
+    }
     jcode_provider_core::inferred_reasoning_efforts(provider_name, model_name)
 }
 

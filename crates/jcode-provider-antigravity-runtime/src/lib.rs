@@ -11,7 +11,7 @@ use jcode_message_types::{ConnectionPhase, Message, StreamEvent, ToolDefinition}
 use jcode_provider_antigravity::{
     AVAILABLE_MODELS, CatalogModel, CatalogSnapshot, DEFAULT_FALLBACK_MODEL, PersistedCatalog,
     X_GOOG_API_CLIENT, antigravity_compatible_schema, antigravity_user_agent, catalog_is_stale,
-    catalog_model_detail, client_metadata_header, generate_content_api_url,
+    catalog_model_detail, catalog_model_for, client_metadata_header, generate_content_api_url,
     is_retryable_empty_turn, merge_antigravity_model_ids, remap_unsupported_model,
 };
 #[cfg(test)]
@@ -22,7 +22,7 @@ use jcode_provider_antigravity::{
 use jcode_provider_core::{EventStream, Provider};
 use jcode_provider_gemini::{
     CodeAssistGenerateRequest, CodeAssistGenerateResponse, GeminiFunctionCallingConfig,
-    GeminiToolConfig, VertexGenerateContentRequest,
+    GeminiGenerationConfig, GeminiThinkingConfig, GeminiToolConfig, VertexGenerateContentRequest,
 };
 use serde_json::{Value, json};
 use std::sync::{Arc, RwLock};
@@ -66,6 +66,7 @@ pub struct AntigravityProvider {
     /// Backend-advertised default agent model id (from `fetchAvailableModels`).
     /// Used to resolve the `"default"` alias to a real model for inference.
     backend_default_model: Arc<RwLock<Option<String>>>,
+    reasoning_effort: Arc<RwLock<Option<String>>>,
 }
 
 impl Clone for AntigravityProvider {
@@ -75,6 +76,7 @@ impl Clone for AntigravityProvider {
             model: self.model.clone(),
             fetched_catalog: self.fetched_catalog.clone(),
             backend_default_model: self.backend_default_model.clone(),
+            reasoning_effort: self.reasoning_effort.clone(),
         }
     }
 }
@@ -116,6 +118,7 @@ impl AntigravityProvider {
             model: Arc::new(RwLock::new(model)),
             fetched_catalog: Arc::new(RwLock::new(Vec::new())),
             backend_default_model: Arc::new(RwLock::new(None)),
+            reasoning_effort: Arc::new(RwLock::new(None)),
         };
         provider.seed_cached_catalog();
         provider
@@ -133,6 +136,69 @@ impl AntigravityProvider {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    fn catalog_entry_for(&self, model: &str) -> Option<CatalogModel> {
+        let resolved = self.resolve_model_for_request(model);
+        let catalog = self.fetched_catalog();
+        catalog_model_for(&catalog, &resolved)
+            .or_else(|| catalog_model_for(&catalog, model))
+            .cloned()
+    }
+
+    fn model_supports_thinking(&self, model: &str) -> bool {
+        if let Some(entry) = self.catalog_entry_for(model) {
+            return entry.supports_thinking;
+        }
+        let lower = self.resolve_model_for_request(model).to_ascii_lowercase();
+        !lower.contains("image") && !lower.starts_with("tab_")
+    }
+
+    fn generation_config_for_request(
+        &self,
+        resolved_model: &str,
+    ) -> Option<GeminiGenerationConfig> {
+        let effort = self
+            .reasoning_effort
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()?;
+        if !self.model_supports_thinking(resolved_model) {
+            return None;
+        }
+        let entry = self.catalog_entry_for(resolved_model);
+        let uses_thinking_level = entry
+            .as_ref()
+            .map(|e| e.thinking_level.is_some() && e.thinking_budget.is_none())
+            .unwrap_or_else(|| !jcode_provider_antigravity::model_is_claude(resolved_model));
+        let thinking_config = if uses_thinking_level {
+            let level = match effort.as_str() {
+                "none" => "MINIMAL",
+                "low" => "LOW",
+                "medium" => "MEDIUM",
+                "high" => "HIGH",
+                _ => return None,
+            };
+            GeminiThinkingConfig {
+                thinking_level: Some(level.to_string()),
+                thinking_budget: None,
+            }
+        } else {
+            let budget = match effort.as_str() {
+                "none" => return None,
+                "low" => 1024,
+                "medium" => 8192,
+                "high" => 24576,
+                _ => return None,
+            };
+            GeminiThinkingConfig {
+                thinking_level: None,
+                thinking_budget: Some(budget),
+            }
+        };
+        Some(GeminiGenerationConfig {
+            thinking_config: Some(thinking_config),
+        })
     }
 
     /// Resolve the live OAuth credential the runtime would use, for the
@@ -361,6 +427,7 @@ impl AntigravityProvider {
                 }
             }
         }
+        let generation_config = self.generation_config_for_request(&resolved_model);
         let request = CodeAssistGenerateRequest {
             model: resolved_model,
             project,
@@ -392,6 +459,7 @@ impl AntigravityProvider {
                 session_id: resume_session_id
                     .filter(|value| !value.trim().is_empty())
                     .map(str::to_string),
+                generation_config,
             },
         };
 
@@ -984,12 +1052,55 @@ impl Provider for AntigravityProvider {
         true
     }
 
+    fn reasoning_effort(&self) -> Option<String> {
+        if !self.model_supports_thinking(&self.model()) {
+            return None;
+        }
+        self.reasoning_effort
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn set_reasoning_effort(&self, effort: &str) -> Result<()> {
+        let model = self.model();
+        let available = self.available_efforts();
+        if available.is_empty() {
+            anyhow::bail!(
+                "Reasoning effort is not supported for Antigravity model '{}'",
+                model
+            );
+        }
+        let normalized = effort.trim().to_ascii_lowercase();
+        if !available.iter().any(|e| *e == normalized) {
+            anyhow::bail!(
+                "Unsupported reasoning effort '{}' for Antigravity model '{}'. Supported: {}",
+                effort,
+                model,
+                available.join(", ")
+            );
+        }
+        *self
+            .reasoning_effort
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(normalized);
+        Ok(())
+    }
+
+    fn available_efforts(&self) -> Vec<&'static str> {
+        if !self.model_supports_thinking(&self.model()) {
+            return Vec::new();
+        }
+        vec!["none", "low", "medium", "high", "swarm"]
+    }
+
     fn fork(&self) -> Arc<dyn Provider> {
         Arc::new(Self {
             client: self.client.clone(),
             model: Arc::new(RwLock::new(self.model())),
             fetched_catalog: self.fetched_catalog.clone(),
             backend_default_model: self.backend_default_model.clone(),
+            reasoning_effort: Arc::new(RwLock::new(self.reasoning_effort())),
         })
     }
 }
